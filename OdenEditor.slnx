@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/OdenEditor.Core/OdenEditor.Core.csproj" />
+  <Project Path="src/OdenEditor.App/OdenEditor.App.csproj" />
+  <Project Path="tests/OdenEditor.Smoke/OdenEditor.Smoke.csproj" />
+</Solution>

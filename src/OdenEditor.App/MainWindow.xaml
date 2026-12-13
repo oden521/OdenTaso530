@@ -1,0 +1,298 @@
+<Window x:Class="OdenEditor.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Oden 動画編集"
+        Width="1260" Height="870" MinWidth="925" MinHeight="640"
+        FontFamily="Yu Gothic UI, Meiryo, Segoe UI" FontSize="14" Background="#EEF3F9"
+        WindowStartupLocation="CenterScreen" Closing="WindowClosing">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#152840" Padding="18,10">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Content="新規" Click="NewProject"/>
+          <Button Content="開く" Click="OpenProject"/>
+          <Button Content="保存" Click="SaveProject"/>
+          <Button x:Name="CancelButton" Content="処理を中止" Click="CancelWork" Visibility="Collapsed"/>
+        </StackPanel>
+        <StackPanel>
+          <TextBlock Text="Oden 動画編集" Foreground="White" FontSize="24" FontWeight="Bold"/>
+          <TextBlock x:Name="ProjectLabel" Foreground="#D8E7FA" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Background="#E1EAF5" Padding="15,8">
+      <DockPanel>
+        <ProgressBar x:Name="BusyBar" DockPanel.Dock="Left" Width="76" Height="6" Margin="0,0,10,0"
+                     IsIndeterminate="True" Visibility="Collapsed"/>
+        <TextBlock x:Name="Status" TextWrapping="Wrap" MaxHeight="66"/>
+      </DockPanel>
+    </Border>
+    <Grid x:Name="WorkArea" Margin="14">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="225"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <Border Background="White" BorderBrush="{StaticResource Edge}" BorderThickness="1" Padding="11">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="シーン" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock x:Name="CountLabel" Margin="0,4,0,8"/>
+          </StackPanel>
+          <ListBox x:Name="SceneList" SelectionChanged="SceneChanged"
+                   AutomationProperties.Name="シーン一覧" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="2,6">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding VoiceStatus}" FontSize="12" Foreground="#41546D" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+      <TabControl x:Name="Tabs" Grid.Column="2" Background="White" BorderBrush="{StaticResource Edge}" SelectionChanged="TabChanged">
+        <TabItem Header="TXT → 音声変換">
+          <DockPanel Margin="14">
+            <WrapPanel DockPanel.Dock="Top">
+              <Button Content="TXTを取り込む" Style="{StaticResource Primary}" Click="ImportText"/>
+              <Button Content="一括編集" Click="BatchEdit"/>
+              <Button Content="一括出力" Click="BatchOutput"/>
+              <Button Content="失敗分を再出力" Click="RetryAudio"/>
+            </WrapPanel>
+            <Expander DockPanel.Dock="Bottom" Header="VOICEVOX 接続" Margin="0,6,0,0">
+              <WrapPanel Margin="8,6">
+                <TextBlock Text="ポート" VerticalAlignment="Center"/>
+                <TextBox x:Name="Port" Width="75" Margin="8,0" AutomationProperties.Name="VOICEVOX ポート"/>
+                <Button Content="接続を確認" Click="Connect"/>
+                <TextBlock x:Name="Connection" VerticalAlignment="Center" Text="未接続"/>
+              </WrapPanel>
+            </Expander>
+            <DockPanel x:Name="VoiceForm">
+              <StackPanel DockPanel.Dock="Top" Margin="0,5">
+                <TextBlock Text="原稿名"/>
+                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" LostFocus="RefreshSceneLabels"/>
+                <WrapPanel>
+                  <StackPanel Width="210">
+                    <TextBlock Text="キャラクター"/>
+                    <ComboBox x:Name="Characters" DisplayMemberPath="Name" SelectionChanged="CharacterChanged" AutomationProperties.Name="キャラクター"/>
+                  </StackPanel>
+                  <StackPanel Width="190">
+                    <TextBlock Text="しゃべり方"/>
+                    <ComboBox x:Name="Styles" DisplayMemberPath="Name" SelectionChanged="StyleChanged" AutomationProperties.Name="しゃべり方"/>
+                  </StackPanel>
+                  <StackPanel Width="110">
+                    <TextBlock Text="速度（倍）"/>
+                    <TextBox Text="{Binding Speed}" AutomationProperties.Name="読み上げ速度"/>
+                  </StackPanel>
+                </WrapPanel>
+                <WrapPanel>
+                  <Button Content="音声出力" Style="{StaticResource Primary}" Click="OutputOne"/>
+                  <Button Content="試聴／停止" Click="PlayVoice"/>
+                  <Button Content="WAVを保存" Click="SaveWave"/>
+                  <Button Content="TXTを保存" Click="SaveText"/>
+                  <Button Content="カーソル位置で分割" Click="SplitText"/>
+                </WrapPanel>
+                <TextBlock Text="原稿"/>
+              </StackPanel>
+              <TextBox x:Name="ScriptText" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
+                TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="17" AutomationProperties.Name="原稿本文"/>
+            </DockPanel>
+          </DockPanel>
+        </TabItem>
+        <TabItem Header="動画編集">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="14">
+              <WrapPanel>
+                <Button Content="自動編集" Style="{StaticResource Primary}" Click="AutoEdit"/>
+                <Button Content="無音シーンを追加" Click="AddSilent"/>
+                <Button Content="上へ" Click="MoveUp"/>
+                <Button Content="下へ" Click="MoveDown"/>
+                <Button Content="シーンを削除" Click="DeleteScene"/>
+              </WrapPanel>
+              <StackPanel x:Name="VideoForm">
+                <TextBlock Text="{Binding Name}" Style="{StaticResource Heading}"/>
+                <WrapPanel>
+                  <StackPanel Width="145"><TextBlock Text="仮尺／無音の長さ（秒）"/><TextBox Text="{Binding ManualDuration}"/></StackPanel>
+                  <StackPanel Width="105"><TextBlock Text="前の余白（秒）"/><TextBox Text="{Binding Before}"/></StackPanel>
+                  <StackPanel Width="105"><TextBlock Text="後の余白（秒）"/><TextBox Text="{Binding After}"/></StackPanel>
+                  <StackPanel Width="125"><TextBlock Text="現在の尺（秒）"/><TextBlock Text="{Binding Duration, StringFormat={}{0:F2}}" Margin="0,7"/></StackPanel>
+                  <Button Content="シーンのプレビューを作る" Click="PreviewScene" VerticalAlignment="Bottom" Margin="0,0,6,9"/>
+                </WrapPanel>
+                <StackPanel x:Name="InlinePreview" Visibility="Collapsed" Margin="0,0,0,6">
+                  <Border Background="#141D2D" Height="190">
+                    <MediaElement x:Name="ScenePlayer" LoadedBehavior="Manual" UnloadedBehavior="Manual" Stretch="Uniform"
+                                  MediaOpened="InlineMediaOpened" MediaFailed="MediaFailed"/>
+                  </Border>
+                  <Slider x:Name="InlineSeek" Minimum="0" Maximum="1" ValueChanged="InlineSeekChanged"
+                          AutomationProperties.Name="シーンプレビューの再生位置"/>
+                  <WrapPanel>
+                    <Button Content="再生" Click="PlayInline"/>
+                    <Button Content="一時停止" Click="PauseInline"/>
+                    <TextBlock x:Name="InlineStatus" Margin="0,6,0,0"/>
+                  </WrapPanel>
+                </StackPanel>
+                <GroupBox Header="画像・タイトル・説明文">
+                  <StackPanel>
+                    <WrapPanel>
+                      <Button Content="画像を追加" Click="AddImage"/>
+                      <Button Content="タイトルを追加" Click="AddTitle"/>
+                      <Button Content="説明文を追加" Click="AddDescription"/>
+                      <Button Content="画像を差し替え" Click="ReplaceLayer"/>
+                      <Button Content="選択を削除" Click="RemoveLayer"/>
+                    </WrapPanel>
+                    <ListBox x:Name="Layers" ItemsSource="{Binding Layers}" DisplayMemberPath="Label" MinHeight="62" MaxHeight="112"
+                             SelectionChanged="LayerChanged" AutomationProperties.Name="画像・文字一覧"/>
+                    <StackPanel x:Name="LayerForm" Margin="0,8,0,0">
+                      <CheckBox Content="表示する" IsChecked="{Binding Visible}"/>
+                      <TextBox Text="{Binding Text}" x:Name="LayerText" AcceptsReturn="True" TextWrapping="Wrap"
+                               MinHeight="46" MaxHeight="100" AutomationProperties.Name="タイトル・説明文"/>
+                      <WrapPanel>
+                        <StackPanel Width="74"><TextBlock Text="横位置"/><TextBox Text="{Binding X}"/></StackPanel>
+                        <StackPanel Width="74"><TextBlock Text="縦位置"/><TextBox Text="{Binding Y}"/></StackPanel>
+                        <StackPanel Width="74"><TextBlock Text="幅"/><TextBox Text="{Binding Width}"/></StackPanel>
+                        <StackPanel Width="74"><TextBlock Text="高さ"/><TextBox Text="{Binding Height}"/></StackPanel>
+                        <StackPanel Width="91"><TextBlock Text="文字サイズ"/><TextBox Text="{Binding FontSize}"/></StackPanel>
+                        <StackPanel Width="97"><TextBlock Text="色（#RRGGBB）"/><TextBox Text="{Binding Color}"/></StackPanel>
+                        <StackPanel Width="101"><TextBlock Text="重なり順"/><TextBox Text="{Binding Z}"/></StackPanel>
+                      </WrapPanel>
+                      <WrapPanel>
+                        <StackPanel Width="117"><TextBlock Text="表示開始（秒）"/><TextBox Text="{Binding Start}"/></StackPanel>
+                        <StackPanel Width="158"><TextBlock Text="表示終了（空欄は末尾）"/><TextBox Text="{Binding End, TargetNullValue=''}"/></StackPanel>
+                      </WrapPanel>
+                      <Expander Header="アニメーション">
+                        <WrapPanel Margin="0,5">
+                          <StackPanel Width="148"><TextBlock Text="種類"/><ComboBox x:Name="MotionChoices" SelectedItem="{Binding Motion}"/></StackPanel>
+                          <StackPanel Width="148"><TextBlock Text="開始基準"/><ComboBox x:Name="AnchorChoices" SelectedItem="{Binding MotionAnchor}"/></StackPanel>
+                          <StackPanel Width="136"><TextBlock Text="開始の差（秒）"/><TextBox Text="{Binding Offset}"/></StackPanel>
+                          <StackPanel Width="120"><TextBlock Text="動きの長さ（秒）"/><TextBox Text="{Binding MotionDuration}"/></StackPanel>
+                        </WrapPanel>
+                      </Expander>
+                    </StackPanel>
+                  </StackPanel>
+                </GroupBox>
+                <GroupBox Header="キャラクターの口パク">
+                  <StackPanel>
+                    <CheckBox Content="声に合わせて口を動かす" IsChecked="{Binding LipSync}"/>
+                    <WrapPanel>
+                      <Button Content="閉じた口の画像" Click="SetMouthClosed"/>
+                      <Button Content="開いた口の画像" Click="SetMouthOpen"/>
+                      <TextBlock x:Name="MouthState" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                    <WrapPanel>
+                      <StackPanel Width="84"><TextBlock Text="横位置"/><TextBox Text="{Binding CharacterX}"/></StackPanel>
+                      <StackPanel Width="84"><TextBlock Text="縦位置"/><TextBox Text="{Binding CharacterY}"/></StackPanel>
+                      <StackPanel Width="84"><TextBlock Text="幅"/><TextBox Text="{Binding CharacterWidth}"/></StackPanel>
+                    </WrapPanel>
+                  </StackPanel>
+                </GroupBox>
+                <Button Content="分割後の確認" Click="ReviewSplit" HorizontalAlignment="Left"/>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="字幕">
+          <DockPanel Margin="14">
+            <StackPanel DockPanel.Dock="Top">
+              <TextBlock x:Name="CaptionTitle" Text="字幕" Style="{StaticResource Heading}"/>
+              <WrapPanel>
+                <Button Content="字幕の時刻を作り直す" Style="{StaticResource Primary}" Click="RebuildCaptionTimes"/>
+                <Button Content="選んだ字幕から再生" Click="PlayCaption"/>
+              </WrapPanel>
+              <WrapPanel x:Name="CaptionOptions">
+                <CheckBox Content="字幕を表示" IsChecked="{Binding Subtitles}" VerticalAlignment="Center"/>
+                <StackPanel Width="120"><TextBlock Text="文字サイズ"/><TextBox Text="{Binding SubtitleSize}"/></StackPanel>
+                <StackPanel Width="125"><TextBlock Text="縦位置"/><TextBox Text="{Binding SubtitleY}"/></StackPanel>
+              </WrapPanel>
+              <TextBlock x:Name="CaptionStatus" Margin="0,1,0,8" TextWrapping="Wrap"/>
+            </StackPanel>
+            <StackPanel x:Name="CaptionForm" DockPanel.Dock="Bottom" Margin="0,9,0,0">
+              <TextBlock Text="表示する字幕（改行可）"/>
+              <TextBox x:Name="CaptionText" AcceptsReturn="True" Height="62" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+              <WrapPanel>
+                <StackPanel Width="133"><TextBlock Text="開始（読み上げ秒）"/><TextBox x:Name="CaptionStart"/></StackPanel>
+                <StackPanel Width="133"><TextBlock Text="終了（読み上げ秒）"/><TextBox x:Name="CaptionEnd"/></StackPanel>
+                <Button Content="字幕の変更を適用" Click="ApplyCaption" VerticalAlignment="Bottom" Margin="0,0,6,9"/>
+              </WrapPanel>
+            </StackPanel>
+            <DataGrid x:Name="Captions" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended"
+                      SelectionChanged="CaptionChanged" AutomationProperties.Name="字幕一覧">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="原稿" Binding="{Binding Source}" Width="*"/>
+                <DataGridTextColumn Header="表示文字" Binding="{Binding Text}" Width="*"/>
+                <DataGridTextColumn Header="開始（秒）" Binding="{Binding Start, StringFormat=F3}" Width="100"/>
+                <DataGridTextColumn Header="終了（秒）" Binding="{Binding End, StringFormat=F3}" Width="100"/>
+                <DataGridTextColumn Header="状態" Binding="{Binding Status}" Width="100"/>
+              </DataGrid.Columns>
+            </DataGrid>
+          </DockPanel>
+        </TabItem>
+        <TabItem Header="BGM・効果音">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="14">
+              <TextBlock Text="音量とミックス" Style="{StaticResource Heading}"/>
+              <WrapPanel x:Name="MixForm">
+                <StackPanel Width="146"><TextBlock Text="ナレーション全体（%）"/><TextBox Text="{Binding VoiceGain}"/><CheckBox Content="消音" IsChecked="{Binding VoiceMute}"/></StackPanel>
+                <StackPanel Width="146"><TextBlock Text="BGM全体（%）"/><TextBox Text="{Binding MusicGain}"/><CheckBox Content="消音" IsChecked="{Binding MusicMute}"/></StackPanel>
+                <StackPanel Width="146"><TextBlock Text="効果音全体（%）"/><TextBox Text="{Binding EffectGain}"/><CheckBox Content="消音" IsChecked="{Binding EffectMute}"/></StackPanel>
+                <StackPanel x:Name="SceneMix" Width="165"><TextBlock Text="選択シーンの声（%）"/><TextBox Text="{Binding Gain}"/></StackPanel>
+              </WrapPanel>
+              <WrapPanel>
+                <Button Content="BGMを追加" Click="AddMusic"/>
+                <Button Content="効果音を追加" Click="AddEffect"/>
+                <Button Content="差し替え" Click="ReplaceClip"/>
+                <Button Content="削除" Click="RemoveClip"/>
+                <Button Content="ミックスを試聴" Style="{StaticResource Primary}" Click="PreviewAll"/>
+              </WrapPanel>
+              <ListBox x:Name="Clips" MinHeight="95" MaxHeight="180" SelectionChanged="ClipChanged" AutomationProperties.Name="BGM・効果音一覧">
+                <ListBox.ItemTemplate>
+                  <DataTemplate><TextBlock Margin="4" TextWrapping="Wrap"><Run Text="{Binding Track}"/><Run Text=" · "/><Run Text="{Binding Label}"/></TextBlock></DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <GroupBox Header="選択した音声素材" x:Name="ClipForm">
+                <StackPanel>
+                  <TextBlock x:Name="ClipBasis" Margin="0,0,0,6"/>
+                  <ComboBox x:Name="ClipScenes" DisplayMemberPath="Name" SelectedValuePath="Id"
+                            SelectedValue="{Binding SceneId}" AutomationProperties.Name="効果音を配置するシーン"/>
+                  <WrapPanel>
+                    <StackPanel Width="111"><TextBlock Text="開始（秒）"/><TextBox Text="{Binding Start}"/></StackPanel>
+                    <StackPanel Width="157"><TextBlock Text="長さ（空欄は素材の長さ）"/><TextBox Text="{Binding Length, TargetNullValue=''}"/></StackPanel>
+                    <StackPanel Width="108"><TextBlock Text="音量（%）"/><TextBox Text="{Binding Gain}"/></StackPanel>
+                    <StackPanel Width="127"><TextBlock Text="フェードイン（秒）"/><TextBox Text="{Binding FadeIn}"/></StackPanel>
+                    <StackPanel Width="127"><TextBlock Text="フェードアウト（秒）"/><TextBox Text="{Binding FadeOut}"/></StackPanel>
+                  </WrapPanel>
+                  <CheckBox Content="繰り返す" IsChecked="{Binding Loop}"/>
+                </StackPanel>
+              </GroupBox>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="プレビュー・書き出し">
+          <DockPanel Margin="14">
+            <StackPanel DockPanel.Dock="Top">
+              <TextBlock Text="プレビュー・書き出し" Style="{StaticResource Heading}"/>
+              <WrapPanel>
+                <Button Content="全体プレビューを作る" Click="PreviewAll"/>
+                <Button Content="MP4を書き出す" Style="{StaticResource Primary}" Click="ExportVideo"/>
+                <Button Content="選択シーンへ移動" Click="JumpScene"/>
+              </WrapPanel>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+              <TextBlock x:Name="PreviewStatus" Margin="0,0,0,5" Text="プレビューを作ると、ここで再生できます。"/>
+              <Slider x:Name="Seek" Minimum="0" Maximum="1" ValueChanged="SeekChanged" AutomationProperties.Name="再生位置"/>
+              <WrapPanel Margin="0,6,0,0">
+                <Button Content="再生" Click="PlayVideo"/>
+                <Button Content="一時停止" Click="PauseVideo"/>
+                <Button Content="停止" Click="StopVideo"/>
+                <TextBlock x:Name="PlayTime" Margin="7,6"/>
+              </WrapPanel>
+            </StackPanel>
+            <Border Background="#141D2D" MinHeight="160">
+              <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Manual" Stretch="Uniform"
+                            MediaOpened="MediaOpened" MediaFailed="MediaFailed"/>
+            </Border>
+          </DockPanel>
+        </TabItem>
+      </TabControl>
+    </Grid>
+  </DockPanel>
+</Window>
