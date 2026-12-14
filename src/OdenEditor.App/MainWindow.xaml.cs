@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         Port.Text = project.VoicePort.ToString();
         speakers = [];
         Connection.Text = "未接続";
+        ConnectionDetail.Text = "VOICEVOX を起動して「更新」を押してください。";
         BindScene();
         saved = ProjectStore.Serialize(project);
         ProjectLabel.Text = untitled ? "未保存のプロジェクト" : store.DirectoryPath;

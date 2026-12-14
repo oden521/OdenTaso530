@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -7,6 +8,7 @@ namespace OdenEditor.Core;
 
 public sealed record VoiceStyle(int Id, string Name);
 public sealed record Speaker(string Name, IReadOnlyList<VoiceStyle> Styles);
+public sealed record VoiceCatalog(string Version, int ReportedSpeakers, IReadOnlyList<Speaker> Speakers);
 public sealed record VoiceResult(byte[] Wave, double Duration, List<Phrase> Phrases);
 
 public sealed class Voicevox(HttpClient client, int port)
@@ -14,15 +16,36 @@ public sealed class Voicevox(HttpClient client, int port)
     private readonly Uri address = port is > 0 and <= 65535 ? new($"http://127.0.0.1:{port}/") :
         throw new ArgumentOutOfRangeException(nameof(port), "ポートは 1〜65535 です。");
 
-    public async Task<List<Speaker>> SpeakersAsync(CancellationToken cancel)
+    public async Task<VoiceCatalog> RefreshAsync(CancellationToken cancel)
     {
-        var list = await client.GetFromJsonAsync<JsonArray>(new Uri(address, "speakers"), cancel)
-            ?? throw new InvalidDataException("VOICEVOX のキャラクター一覧を取得できません。");
-        return list.Select(s => new Speaker(s!["name"]!.GetValue<string>(),
-            s["styles"]!.AsArray().Where(x => (string?)x!["type"] is null or "talk")
-                .Select(x => new VoiceStyle((int)x!["id"]!, (string)x["name"]!)).ToArray()))
-            .Where(s => s.Styles.Count > 0).ToList();
+        var version = await client.GetFromJsonAsync<string>(new Uri(address, "version"), cancel);
+        if (string.IsNullOrWhiteSpace(version))
+            throw new JsonException("VOICEVOX のバージョン情報がありません。");
+
+        var list = await client.GetFromJsonAsync<ApiSpeaker?[]>(new Uri(address, "speakers"), cancel)
+            ?? throw new JsonException("VOICEVOX のキャラクター一覧がありません。");
+        var speakers = new List<Speaker>(list.Length);
+        foreach (var item in list)
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.Name) || item.Styles is null)
+                throw new JsonException("VOICEVOX のキャラクター情報を読み取れません。");
+
+            var styles = new List<VoiceStyle>();
+            foreach (var style in item.Styles)
+            {
+                if (style?.Id is not int id || string.IsNullOrWhiteSpace(style.Name))
+                    throw new JsonException("VOICEVOX のスタイル情報を読み取れません。");
+                if (style.Type is null || string.Equals(style.Type, "talk", StringComparison.OrdinalIgnoreCase))
+                    styles.Add(new(id, style.Name));
+            }
+            if (styles.Count > 0)
+                speakers.Add(new(item.Name, styles));
+        }
+        return new(version, list.Length, speakers);
     }
+
+    private sealed record ApiSpeaker(string? Name, ApiStyle?[]? Styles);
+    private sealed record ApiStyle(int? Id, string? Name, string? Type);
 
     public async Task<VoiceResult> SynthesizeAsync(string text, int style, double speed, CancellationToken cancel)
     {

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
@@ -10,27 +11,57 @@ namespace OdenEditor;
 
 public partial class MainWindow
 {
-    private async void Connect(object sender, RoutedEventArgs e) => await ExecuteAsync("VOICEVOX に接続しています…", async cancel =>
+    private async void RefreshVoicevox(object sender, RoutedEventArgs e) => await ExecuteAsync("VOICEVOX の接続とキャラクターを確認しています…", async cancel =>
     {
         if (!int.TryParse(Port.Text, out int port) || port is < 1 or > 65535)
             throw new InvalidOperationException("VOICEVOX のポートは 1〜65535 です。");
         project.VoicePort = port;
-        Connection.Text = "接続中";
+        Connection.Text = "更新中…";
+        ConnectionDetail.Text = "";
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        request.CancelAfter(TimeSpan.FromSeconds(10));
+        speakers = [];
         try
         {
-            speakers = await Engine.SpeakersAsync(cancel);
-            Connection.Text = $"接続済み · {speakers.Count} キャラクター";
-            BindVoiceChoices();
-            Report("VOICEVOX に接続しました。");
+            var catalog = await Engine.RefreshAsync(request.Token);
+            speakers = catalog.Speakers;
+            var (status, result) = (catalog.ReportedSpeakers, speakers.Count) switch
+            {
+                (0, _) => ("キャラクターなし", "エンジンから返されたキャラクターは0件です。VOICEVOX 側でキャラクターを選べるか確認して、もう一度「更新」を押してください。"),
+                (_, 0) => ("読み上げ用スタイルなし", "このエンジンに読み上げ用のスタイルがありません。読み上げ用の VOICEVOX とポートを確認してください。"),
+                _ => ($"読み上げ {speakers.Count} キャラクター", $"キャラクター一覧を更新しました · {speakers.Count} 件")
+            };
+            Connection.Text = $"接続済み · エンジン {catalog.Version} · {status}";
+            ConnectionDetail.Text = result;
+            Report(result);
         }
-        catch
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            speakers = [];
+            Connection.Text = "更新を中止しました";
+            ConnectionDetail.Text = "再取得するには「更新」を押してください。";
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            Connection.Text = "接続の応答待ちがタイムアウトしました";
+            ConnectionDetail.Text = $"VOICEVOX が起動してから、ポート {port} で「更新」を押してください。";
+            Report(ConnectionDetail.Text);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
+        {
             Connection.Text = "未接続";
+            ConnectionDetail.Text = $"ポート {port} に接続できません。VOICEVOX を起動し、ポートを確認して「更新」を押してください。";
+            Report(ConnectionDetail.Text);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException)
+        {
+            Connection.Text = "VOICEVOX の情報を取得できません";
+            ConnectionDetail.Text = $"ポート {port} が VOICEVOX のエンジン用ポートか確認してください。";
+            Report(ConnectionDetail.Text);
+        }
+        finally
+        {
             BindVoiceChoices();
-            Report("VOICEVOX を起動し、エンジンのポートを確認してください。");
-            if (cancel.IsCancellationRequested) throw;
-            throw new InvalidOperationException($"VOICEVOX に接続できません。VOICEVOX を起動し、ポート {port} を確認してください。");
         }
     });
 

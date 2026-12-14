@@ -7,10 +7,26 @@ using OdenEditor.Core;
 using var folder = new TemporaryDirectory();
 string path = Path.Combine(folder.Path, "日本語 素材");
 var store = new ProjectStore(path);
-using var http = new HttpClient(new VoiceFixture());
+var voiceFixture = new VoiceFixture { IsRunning = false };
+using var http = new HttpClient(voiceFixture);
 var engine = new Voicevox(http, 50021);
-var speakers = await engine.SpeakersAsync(default);
-Require(speakers is [{ Name: "テスト", Styles: [{ Id: 2 }] }], "VOICEVOX スタイル一覧");
+bool unavailable = false;
+try { await engine.RefreshAsync(default); }
+catch (HttpRequestException) { unavailable = true; }
+Require(unavailable, "VOICEVOX 停止中は接続失敗として扱う");
+voiceFixture.IsRunning = true;
+var empty = await engine.RefreshAsync(default);
+Require(empty is { Version: "0.25.0", ReportedSpeakers: 0, Speakers.Count: 0 }, "接続済みでキャラクターが0件");
+voiceFixture.SpeakerResponse = """[{"name":"歌唱専用","styles":[{"id":8,"name":"歌唱","type":"sing"}]}]""";
+var singing = await engine.RefreshAsync(default);
+Require(singing is { ReportedSpeakers: 1, Speakers.Count: 0 }, "読み上げ用スタイルがない一覧と空の一覧を区別する");
+voiceFixture.SpeakerResponse = """
+    [{"name":"テスト","styles":[{"id":2,"name":"普通","type":"talk"},{"id":8,"name":"歌唱","type":"sing"}]},
+     {"name":"旧形式","styles":[{"id":3,"name":"普通"}]}]
+    """;
+var catalog = await engine.RefreshAsync(default);
+Require(catalog.Speakers is [{ Name: "テスト", Styles: [{ Id: 2 }] }, { Name: "旧形式", Styles: [{ Id: 3 }] }],
+    "更新で現行形式と旧形式の読み上げスタイルを取り直す");
 var voice = await engine.SynthesizeAsync("こんにちは。次の文です。", 2, 1.25, default);
 Require(voice.Phrases.Count == 2 && voice.Phrases[1].Start > voice.Phrases[0].End, "実時間に基づく字幕");
 Require(voice.Duration is > .74 and < .75, "PCM WAV の連結");
@@ -145,14 +161,20 @@ static async Task<string> Command(string file, params string[] arguments)
 sealed class VoiceFixture : HttpMessageHandler
 {
     private bool silent;
+    public bool IsRunning { get; set; }
+    public string SpeakerResponse { get; set; } = "[]";
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (!IsRunning) throw new HttpRequestException("VOICEVOX は停止しています。");
         var uri = request.RequestUri!;
         HttpContent content;
         switch (uri.AbsolutePath)
         {
+            case "/version":
+                content = new StringContent("\"0.25.0\"", Encoding.UTF8, "application/json");
+                break;
             case "/speakers":
-                content = new StringContent("""[{"name":"テスト","styles":[{"id":2,"name":"普通","type":"talk"}]}]""", Encoding.UTF8, "application/json");
+                content = new StringContent(SpeakerResponse, Encoding.UTF8, "application/json");
                 break;
             case "/audio_query" when uri.Query.Contains("speaker=2"):
                 silent = Uri.UnescapeDataString(uri.Query).Contains("無音");

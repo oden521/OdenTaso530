@@ -59,14 +59,21 @@
               <Button Content="一括出力" Click="BatchOutput"/>
               <Button Content="失敗分を再出力" Click="RetryAudio"/>
             </WrapPanel>
-            <Expander DockPanel.Dock="Bottom" Header="VOICEVOX 接続" Margin="0,6,0,0">
-              <WrapPanel Margin="8,6">
-                <TextBlock Text="ポート" VerticalAlignment="Center"/>
-                <TextBox x:Name="Port" Width="75" Margin="8,0" AutomationProperties.Name="VOICEVOX ポート"/>
-                <Button Content="接続を確認" Click="Connect"/>
-                <TextBlock x:Name="Connection" VerticalAlignment="Center" Text="未接続"/>
-              </WrapPanel>
-            </Expander>
+            <Border DockPanel.Dock="Top" Background="#F2F6FB" BorderBrush="{StaticResource Edge}" BorderThickness="1"
+                    Padding="10,7" Margin="0,2,0,7">
+              <StackPanel>
+                <WrapPanel>
+                  <TextBlock Text="VOICEVOX" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0"/>
+                  <TextBlock Text="ポート" VerticalAlignment="Center"/>
+                  <TextBox x:Name="Port" Width="75" Margin="8,0" VerticalAlignment="Center" AutomationProperties.Name="VOICEVOX ポート"/>
+                  <Button Content="更新" Margin="0" Click="RefreshVoicevox"
+                          ToolTip="VOICEVOX に接続し、キャラクター一覧を取得し直します"
+                          AutomationProperties.Name="VOICEVOX の接続とキャラクター一覧を更新"/>
+                </WrapPanel>
+                <TextBlock x:Name="Connection" Margin="0,5,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Text="未接続"/>
+                <TextBlock x:Name="ConnectionDetail" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
             <DockPanel x:Name="VoiceForm">
               <StackPanel DockPanel.Dock="Top" Margin="0,5">
                 <TextBlock Text="原稿名"/>
