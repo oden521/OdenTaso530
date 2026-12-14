@@ -4,6 +4,14 @@ using System.Text;
 using System.Text.Json;
 using OdenEditor.Core;
 
+if (args is ["--host", var host, "--port", var port])
+{
+    await EngineHostSmoke.RunServerAsync(host, int.Parse(port));
+    return;
+}
+
+await EngineHostSmoke.CheckAsync();
+
 using var folder = new TemporaryDirectory();
 string path = Path.Combine(folder.Path, "日本語 素材");
 var store = new ProjectStore(path);

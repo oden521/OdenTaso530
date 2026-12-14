@@ -69,7 +69,12 @@
                   <Button Content="更新" Margin="0" Click="RefreshVoicevox"
                           ToolTip="VOICEVOX に接続し、キャラクター一覧を取得し直します"
                           AutomationProperties.Name="VOICEVOX の接続とキャラクター一覧を更新"/>
+                  <Button Content="エンジンを選ぶ…" Margin="8,0,10,0" Click="ChooseVoicevoxEngine"
+                          ToolTip="VOICEVOX に付属する vv-engine フォルダー内の run.exe を登録します"/>
+                  <CheckBox x:Name="VoicevoxAutoStart" Content="自動起動" Margin="0" VerticalAlignment="Center"
+                            Click="ToggleVoicevoxAutoStart" ToolTip="アプリの起動時と更新時に登録したエンジンを起動します"/>
                 </WrapPanel>
+                <TextBlock x:Name="VoicevoxEnginePath" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" FontSize="12"/>
                 <TextBlock x:Name="Connection" Margin="0,5,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Text="未接続"/>
                 <TextBlock x:Name="ConnectionDetail" TextWrapping="Wrap"/>
               </StackPanel>

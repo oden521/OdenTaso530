@@ -11,19 +11,29 @@ namespace OdenEditor;
 
 public partial class MainWindow
 {
-    private async void RefreshVoicevox(object sender, RoutedEventArgs e) => await ExecuteAsync("VOICEVOX の接続とキャラクターを確認しています…", async cancel =>
+    private async void RefreshVoicevox(object sender, RoutedEventArgs e) => await RefreshVoicevoxAsync(rememberPort: true);
+
+    private Task ConnectOnProjectLoadAsync() => voiceEnginePreferences.AutoStart ? RefreshVoicevoxAsync() : Task.CompletedTask;
+
+    private Task RefreshVoicevoxAsync(bool rememberPort = false) => ExecuteAsync("VOICEVOX の接続とキャラクターを確認しています…", async cancel =>
     {
-        if (!int.TryParse(Port.Text, out int port) || port is < 1 or > 65535)
-            throw new InvalidOperationException("VOICEVOX のポートは 1〜65535 です。");
+        int port = ReadVoicePort();
+        if (rememberPort && port != voiceEnginePreferences.Port)
+            SaveEnginePreferences(voiceEnginePreferences with { Port = port });
         project.VoicePort = port;
         Connection.Text = "更新中…";
         ConnectionDetail.Text = "";
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        request.CancelAfter(TimeSpan.FromSeconds(10));
         speakers = [];
         try
         {
-            var catalog = await Engine.RefreshAsync(request.Token);
+            string? executable = voiceEnginePreferences.AutoStart ? voiceEnginePreferences.Executable : null;
+            var connected = await voicevoxHost.ConnectAsync(port, executable, () =>
+            {
+                Connection.Text = "VOICEVOX Engine を起動中…";
+                ConnectionDetail.Text = "キャラクター一覧の取得を待っています。";
+                Report(ConnectionDetail.Text);
+            }, cancel);
+            var catalog = connected.Catalog;
             speakers = catalog.Speakers;
             var (status, result) = (catalog.ReportedSpeakers, speakers.Count) switch
             {
@@ -32,7 +42,8 @@ public partial class MainWindow
                 _ => ($"読み上げ {speakers.Count} キャラクター", $"キャラクター一覧を更新しました · {speakers.Count} 件")
             };
             string engineLabel = catalog.Version is string version ? $" · エンジン {version}" : "";
-            Connection.Text = $"接続済み{engineLabel} · {status}";
+            string source = connected.StartedByEditor ? "アプリから起動" : "起動済みのエンジン";
+            Connection.Text = $"接続済み{engineLabel} · {status} · {source}";
             ConnectionDetail.Text = result;
             Report(result);
         }
@@ -46,6 +57,12 @@ public partial class MainWindow
         {
             Connection.Text = "接続の応答待ちがタイムアウトしました";
             ConnectionDetail.Text = $"VOICEVOX が起動してから、ポート {port} で「更新」を押してください。";
+            Report(ConnectionDetail.Text);
+        }
+        catch (VoicevoxLaunchException ex)
+        {
+            Connection.Text = "VOICEVOX Engine を起動できません";
+            ConnectionDetail.Text = ex.Message;
             Report(ConnectionDetail.Text);
         }
         catch (HttpRequestException ex) when (ex.StatusCode is null)
@@ -71,6 +88,63 @@ public partial class MainWindow
             BindVoiceChoices();
         }
     });
+
+    private async void ChooseVoicevoxEngine(object sender, RoutedEventArgs e)
+    {
+        bool changed = false;
+        Execute(() =>
+        {
+            var picker = new OpenFileDialog
+            {
+                Title = "公式 VOICEVOX Engine の run.exe を選択",
+                Filter = "VOICEVOX Engine (run.exe)|run.exe"
+            };
+            string[] candidates =
+            [
+                voiceEnginePreferences.Executable ?? "",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "VOICEVOX", "vv-engine", "run.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "VOICEVOX", "vv-engine", "run.exe")
+            ];
+            if (candidates.FirstOrDefault(File.Exists) is string installed)
+                picker.InitialDirectory = Path.GetDirectoryName(installed);
+            if (picker.ShowDialog(this) != true) return;
+            if (!string.Equals(Path.GetFileName(picker.FileName), "run.exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("公式 VOICEVOX Engine の run.exe を選んでください。");
+            SaveEnginePreferences(new(picker.FileName, AutoStart: true, Port: ReadVoicePort()));
+            changed = true;
+        });
+        if (changed) await RefreshVoicevoxAsync();
+    }
+
+    private async void ToggleVoicevoxAutoStart(object sender, RoutedEventArgs e)
+    {
+        bool changed = false;
+        Execute(() =>
+        {
+            SaveEnginePreferences(voiceEnginePreferences with { AutoStart = VoicevoxAutoStart.IsChecked == true, Port = ReadVoicePort() });
+            changed = true;
+        });
+        BindEnginePreferences();
+        if (changed && voiceEnginePreferences.AutoStart) await RefreshVoicevoxAsync();
+    }
+
+    private void SaveEnginePreferences(VoiceEnginePreferences preferences)
+    {
+        preferences.Save();
+        voiceEnginePreferences = preferences;
+        BindEnginePreferences();
+    }
+
+    private void BindEnginePreferences()
+    {
+        VoicevoxAutoStart.IsEnabled = voiceEnginePreferences.Executable is not null;
+        VoicevoxAutoStart.IsChecked = voiceEnginePreferences.AutoStart;
+        VoicevoxEnginePath.Text = voiceEnginePreferences.Executable ?? "自動起動するエンジンは未登録です";
+        VoicevoxEnginePath.ToolTip = voiceEnginePreferences.Executable;
+    }
+
+    private int ReadVoicePort() => int.TryParse(Port.Text, out int port) && port is > 0 and <= 65535 ? port :
+        throw new InvalidOperationException("VOICEVOX のポートは 1〜65535 です。");
 
     private Voicevox Engine => new(http, project.VoicePort);
 

@@ -9,6 +9,8 @@ VOICEVOX で日本語のテキストからナレーションを生成し、画�
 
 [Windows x64版 ZIP](release-assets/OdenEditor-win-x64.zip) を開き、GitHub のダウンロードボタンから保存してください。ZIP をすべて展開し、`OdenEditor.App.exe` を起動します。準備するランタイム、VOICEVOX、FFmpeg の手順は[操作説明書](docs/user-guide.md#1-初回セットアップ)にあります。
 
+インストール済みの VOICEVOX は、最初に `vv-engine/run.exe` を登録すると自動起動できます。 [エンジン自動起動の設定](docs/user-guide.md#voicevox-engine-の自動起動を設定する)
+
 ## ソースから起動
 
 Windows に .NET 10 SDK、VOICEVOX、FFmpeg を用意し、リポジトリのルートから実行します。
@@ -30,4 +32,4 @@ dotnet build OdenEditor.slnx
 dotnet run --project tests/OdenEditor.Smoke
 ```
 
-スモークチェックはテスト用の VOICEVOX 応答と実際の FFmpeg を使い、音声連結、字幕の更新、原稿分割、JSON の復元、MP4 の形式とシーン境界を検証します。Windows 上でのアプリ操作と実際の VOICEVOX の接続は、[実機での確認手順](docs/user-guide.md#実機での確認手順)に沿って確認できます。
+スモークチェックはテスト用の VOICEVOX 応答と実際の FFmpeg を使い、エンジンの起動・再利用・終了、音声連結、字幕の更新、原稿分割、JSON の復元、MP4 の形式とシーン境界を検証します。Windows 上でのアプリ操作と実際の VOICEVOX の接続は、[実機での確認手順](docs/user-guide.md#実機での確認手順)に沿って確認できます。

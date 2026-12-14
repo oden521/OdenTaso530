@@ -15,9 +15,11 @@ public partial class MainWindow : Window
     private readonly TemporaryDirectory session = new();
     private readonly Renderer renderer = new();
     private readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(90) };
+    private readonly VoicevoxHost voicevoxHost;
     private readonly MediaPlayer voicePlayer = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(150) };
-    private Project project = new();
+    private VoiceEnginePreferences voiceEnginePreferences = VoiceEnginePreferences.Load();
+    private Project project;
     private ProjectStore store;
     private string saved = "";
     private bool untitled = true;
@@ -32,6 +34,8 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        project = new() { VoicePort = voiceEnginePreferences.Port };
+        voicevoxHost = new(http);
         store = TemporaryStore();
         InitializeComponent();
         MotionChoices.ItemsSource = Enum.GetValues<Motion>();
@@ -52,6 +56,7 @@ public partial class MainWindow : Window
         voicePlayer.MediaFailed += (_, e) => Report($"試聴に失敗しました · {e.ErrorException.Message}");
         BindProject();
         Report("TXTを取り込むか、「動画編集」で無音シーンを追加してください。");
+        Loaded += async (_, _) => await ConnectOnProjectLoadAsync();
     }
 
     private ProjectStore TemporaryStore() => new(Path.Combine(session.Path, Guid.NewGuid().ToString("N")));
@@ -68,7 +73,8 @@ public partial class MainWindow : Window
         Port.Text = project.VoicePort.ToString();
         speakers = [];
         Connection.Text = "未接続";
-        ConnectionDetail.Text = "VOICEVOX を起動して「更新」を押してください。";
+        ConnectionDetail.Text = "「エンジンを選ぶ」で自動起動を設定できます。起動済みの VOICEVOX には「更新」で接続できます。";
+        BindEnginePreferences();
         BindScene();
         saved = ProjectStore.Serialize(project);
         ProjectLabel.Text = untitled ? "未保存のプロジェクト" : store.DirectoryPath;
@@ -153,28 +159,39 @@ public partial class MainWindow : Window
 
     private void CancelWork(object sender, RoutedEventArgs e) => work?.Cancel();
 
-    private void NewProject(object sender, RoutedEventArgs e) => Execute(() =>
+    private async void NewProject(object sender, RoutedEventArgs e)
     {
-        if (!CanLeave()) return;
-        project = new();
-        store = TemporaryStore();
-        untitled = true;
-        BindProject();
-        Report("新しいプロジェクトを開きました。");
-    });
+        var previous = project;
+        Execute(() =>
+        {
+            if (!CanLeave()) return;
+            project = new() { VoicePort = voiceEnginePreferences.Port };
+            store = TemporaryStore();
+            untitled = true;
+            BindProject();
+            Report("新しいプロジェクトを開きました。");
+        });
+        if (project != previous) await ConnectOnProjectLoadAsync();
+    }
 
-    private void OpenProject(object sender, RoutedEventArgs e) => Execute(() =>
+    private async void OpenProject(object sender, RoutedEventArgs e)
     {
-        var picker = new OpenFileDialog { Filter = "プロジェクト (project.json; project.json.bak)|project.json;project.json.bak|JSON (*.json)|*.json" };
-        if (picker.ShowDialog(this) != true || !CanLeave()) return;
-        var loaded = ProjectStore.Load(picker.FileName);
-        store = new(Path.GetDirectoryName(picker.FileName)!);
-        project = loaded;
-        untitled = false;
-        BindProject();
-        var missing = MissingAssets().Count;
+        int? missing = null;
+        Execute(() =>
+        {
+            var picker = new OpenFileDialog { Filter = "プロジェクト (project.json; project.json.bak)|project.json;project.json.bak|JSON (*.json)|*.json" };
+            if (picker.ShowDialog(this) != true || !CanLeave()) return;
+            var loaded = ProjectStore.Load(picker.FileName);
+            store = new(Path.GetDirectoryName(picker.FileName)!);
+            project = loaded;
+            untitled = false;
+            BindProject();
+            missing = MissingAssets().Count;
+        });
+        if (missing is null) return;
+        await ConnectOnProjectLoadAsync();
         Report(missing == 0 ? "プロジェクトを開きました。" : $"素材が見つかりません · {missing} 件。各タブから差し替えてください。");
-    });
+    }
 
     private void SaveProject(object sender, RoutedEventArgs e) => Execute(() => Save());
 
@@ -226,6 +243,8 @@ public partial class MainWindow : Window
         try { e.Cancel = !CanLeave(); }
         catch (Exception ex) { ShowError(ex); e.Cancel = true; }
         if (e.Cancel) return;
+        try { voicevoxHost.Dispose(); }
+        catch (Exception ex) { ShowError(ex); e.Cancel = true; return; }
         timer.Stop();
         Player.Close();
         ScenePlayer.Close();
