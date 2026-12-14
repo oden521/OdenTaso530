@@ -31,7 +31,8 @@ public partial class MainWindow
                 (_, 0) => ("読み上げ用スタイルなし", "このエンジンに読み上げ用のスタイルがありません。読み上げ用の VOICEVOX とポートを確認してください。"),
                 _ => ($"読み上げ {speakers.Count} キャラクター", $"キャラクター一覧を更新しました · {speakers.Count} 件")
             };
-            Connection.Text = $"接続済み · エンジン {catalog.Version} · {status}";
+            string engineLabel = catalog.Version is string version ? $" · エンジン {version}" : "";
+            Connection.Text = $"接続済み{engineLabel} · {status}";
             ConnectionDetail.Text = result;
             Report(result);
         }
@@ -53,10 +54,16 @@ public partial class MainWindow
             ConnectionDetail.Text = $"ポート {port} に接続できません。VOICEVOX を起動し、ポートを確認して「更新」を押してください。";
             Report(ConnectionDetail.Text);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException)
+        catch (HttpRequestException ex) when (ex.StatusCode is { } code)
         {
-            Connection.Text = "VOICEVOX の情報を取得できません";
-            ConnectionDetail.Text = $"ポート {port} が VOICEVOX のエンジン用ポートか確認してください。";
+            Connection.Text = "キャラクター一覧の取得に失敗しました";
+            ConnectionDetail.Text = $"127.0.0.1:{port}/speakers が HTTP {(int)code} を返しました。VOICEVOX 本体で読み上げを試してください。";
+            Report(ConnectionDetail.Text);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            Connection.Text = "キャラクター一覧の応答を読み取れません";
+            ConnectionDetail.Text = $"127.0.0.1:{port}/speakers の応答が VOICEVOX のキャラクター一覧の形式と一致しません。";
             Report(ConnectionDetail.Text);
         }
         finally

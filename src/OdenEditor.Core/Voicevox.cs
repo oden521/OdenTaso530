@@ -8,7 +8,7 @@ namespace OdenEditor.Core;
 
 public sealed record VoiceStyle(int Id, string Name);
 public sealed record Speaker(string Name, IReadOnlyList<VoiceStyle> Styles);
-public sealed record VoiceCatalog(string Version, int ReportedSpeakers, IReadOnlyList<Speaker> Speakers);
+public sealed record VoiceCatalog(string? Version, int ReportedSpeakers, IReadOnlyList<Speaker> Speakers);
 public sealed record VoiceResult(byte[] Wave, double Duration, List<Phrase> Phrases);
 
 public sealed class Voicevox(HttpClient client, int port)
@@ -18,10 +18,6 @@ public sealed class Voicevox(HttpClient client, int port)
 
     public async Task<VoiceCatalog> RefreshAsync(CancellationToken cancel)
     {
-        var version = await client.GetFromJsonAsync<string>(new Uri(address, "version"), cancel);
-        if (string.IsNullOrWhiteSpace(version))
-            throw new JsonException("VOICEVOX のバージョン情報がありません。");
-
         var list = await client.GetFromJsonAsync<ApiSpeaker?[]>(new Uri(address, "speakers"), cancel)
             ?? throw new JsonException("VOICEVOX のキャラクター一覧がありません。");
         var speakers = new List<Speaker>(list.Length);
@@ -35,13 +31,31 @@ public sealed class Voicevox(HttpClient client, int port)
             {
                 if (style?.Id is not int id || string.IsNullOrWhiteSpace(style.Name))
                     throw new JsonException("VOICEVOX のスタイル情報を読み取れません。");
-                if (style.Type is null || string.Equals(style.Type, "talk", StringComparison.OrdinalIgnoreCase))
+                if (style.Type is null || string.Equals(style.Type, "talk", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(style.Type, "streaming_talk", StringComparison.OrdinalIgnoreCase))
                     styles.Add(new(id, style.Name));
             }
             if (styles.Count > 0)
                 speakers.Add(new(item.Name, styles));
         }
-        return new(version, list.Length, speakers);
+        return new(await ReadVersionAsync(cancel), list.Length, speakers);
+    }
+
+    private async Task<string?> ReadVersionAsync(CancellationToken cancel)
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        request.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            var version = await client.GetFromJsonAsync<string>(new Uri(address, "version"), request.Token);
+            return string.IsNullOrWhiteSpace(version) ? null : version;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException ||
+                                   ex is OperationCanceledException && !cancel.IsCancellationRequested)
+        {
+            // Version is informational. A valid /speakers response is enough to use the engine.
+            return null;
+        }
     }
 
     private sealed record ApiSpeaker(string? Name, ApiStyle?[]? Styles);

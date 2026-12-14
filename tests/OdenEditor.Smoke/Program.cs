@@ -27,6 +27,13 @@ voiceFixture.SpeakerResponse = """
 var catalog = await engine.RefreshAsync(default);
 Require(catalog.Speakers is [{ Name: "テスト", Styles: [{ Id: 2 }] }, { Name: "旧形式", Styles: [{ Id: 3 }] }],
     "更新で現行形式と旧形式の読み上げスタイルを取り直す");
+voiceFixture.SpeakerResponse = """[{"name":"ストリーミング対応","styles":[{"id":4,"name":"普通","type":"streaming_talk"}]}]""";
+voiceFixture.HasVersion = false;
+var streamingCatalog = await engine.RefreshAsync(default);
+Require(streamingCatalog is { Version: null, Speakers: [{ Name: "ストリーミング対応", Styles: [{ Id: 4 }] }] },
+    "バージョン情報がなくても streaming_talk を取得する");
+var streamingVoice = await engine.SynthesizeAsync("こんにちは。", streamingCatalog.Speakers[0].Styles[0].Id, 1.25, default);
+Require(streamingVoice.Duration > 0, "streaming_talk のスタイルIDで通常の音声合成を行う");
 var voice = await engine.SynthesizeAsync("こんにちは。次の文です。", 2, 1.25, default);
 Require(voice.Phrases.Count == 2 && voice.Phrases[1].Start > voice.Phrases[0].End, "実時間に基づく字幕");
 Require(voice.Duration is > .74 and < .75, "PCM WAV の連結");
@@ -162,6 +169,7 @@ sealed class VoiceFixture : HttpMessageHandler
 {
     private bool silent;
     public bool IsRunning { get; set; }
+    public bool HasVersion { get; set; } = true;
     public string SpeakerResponse { get; set; } = "[]";
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -170,13 +178,13 @@ sealed class VoiceFixture : HttpMessageHandler
         HttpContent content;
         switch (uri.AbsolutePath)
         {
-            case "/version":
+            case "/version" when HasVersion:
                 content = new StringContent("\"0.25.0\"", Encoding.UTF8, "application/json");
                 break;
             case "/speakers":
                 content = new StringContent(SpeakerResponse, Encoding.UTF8, "application/json");
                 break;
-            case "/audio_query" when uri.Query.Contains("speaker=2"):
+            case "/audio_query" when uri.Query.Contains("speaker=2&") || uri.Query.Contains("speaker=4&"):
                 silent = Uri.UnescapeDataString(uri.Query).Contains("無音");
                 content = new StringContent("{}", Encoding.UTF8, "application/json");
                 break;
